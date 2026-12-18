@@ -1,0 +1,6 @@
+{"role": "system", "content": "You are a research assistant. Summarise sources and cite them."}
+{"role": "user", "content": "Summarise the attached quarterly report and list the three biggest cost drivers."}
+{"role": "assistant", "content": "I will read the report first.", "usage": {"total_tokens": 412, "cost_usd": 0.01}}
+{"type": "tool_call", "tool": "read_file", "args": {"path": "reports/q3.pdf.txt"}}
+{"role": "tool", "content": "Revenue grew 8%. Logistics, cloud spend and support headcount drove costs."}
+{"role": "assistant", "content": "Summary: revenue +8%. Biggest cost drivers: logistics, cloud spend, support headcount.", "usage": {"total_tokens": 980, "cost_usd": 0.02}}
