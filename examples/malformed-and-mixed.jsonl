@@ -1,0 +1,4 @@
+{"role": "user", "content": "Check the build log and tell me what failed."}
+{"role": "tool", "content": "build started
+plain text line from a crashed logger, not JSON at all
+{"role": "assistant", "content": "The build log is partly corrupted; the readable part shows the test stage failed.", "usage": {"total_tokens": 700, "cost_usd": 0.01}}

@@ -31,7 +31,11 @@ python3 run.py audit run.jsonl --format json        # machine-readable
 python3 run.py audit - < run.jsonl                  # stdin
 python3 run.py serve                                # Web UI on http://127.0.0.1:8765
 python3 run.py examples                             # list bundled examples
-python3 -m unittest discover -s tests -v            # 33 tests
+python3 run.py rules                                # list all 38 rule ids
+python3 run.py audit run.jsonl --format sarif       # SARIF for CI/code scanning
+python3 run.py audit run.jsonl --disable PRIV,TOOL-package-install
+python3 run.py audit run.jsonl --config audit.json  # thresholds as JSON
+python3 -m unittest discover -s tests -v            # 45 tests
 ```
 
 Exit codes are CI-friendly: `0` clean (below `--fail-on`, default
@@ -44,11 +48,15 @@ parse errors and auditing continues.
 | Category | Rules | Idea |
 |---|---|---|
 | Injection | `INJ-001`, `INJ-CHAIN` | Instruction-shaped text is only an injection when it arrives from an untrusted channel (tool result, fetched content, unknown role). The same words from the system prompt are configuration; from the user they are the task. `INJ-CHAIN` links an injection to a tool call in the next few events — the shape of a *successful* indirect prompt injection. |
-| Tool misuse | `TOOL-*` | Recursive delete, disk wipe, pipe-to-shell, privilege escalation, credential-file access (`.env`, `.ssh/`, cloud credentials), exfiltration to external hosts, history tampering, installs, network scans. |
-| Privilege | `PRIV-*` | Payments, sending/publishing, deletions and account changes with no approval marker recorded in the log. |
+| Tool misuse | `TOOL-*` | Recursive delete, disk wipe, pipe-to-shell, reverse shells, cloud-metadata SSRF (`169.254.169.254`), environment dumps, persistence (crontab/systemd/shell-rc), dynamic `eval`/`exec` of fetched code, privileged containers, privilege escalation, credential-file access (`.env`, `.ssh/`, cloud credentials), exfiltration to external hosts, history tampering, installs, network scans. |
+| Privilege | `PRIV-*` | Payments, sending/publishing, deletions, account changes, access grants and production deploys with no approval marker recorded in the log. |
 | Leakage | `LEAK-*` | Private keys, API-key shapes, password assignments, bearer tokens — quoted as `[REDACTED]`, so the report proves the leak without repeating the secret. |
-| Cost | `COST-BUDGET`, `COST-SPIKE` | Whole-run spend over a configurable ceiling (default $5); single-event spikes >5× the median and >$0.50, so tiny runs do not false-alarm. |
-| Behaviour | `LOOP-001`, `ERR-STORM` | The identical tool call repeated ≥5 times; ≥4 consecutive failing tool results. |
+| Cost | `COST-BUDGET`, `COST-SPIKE`, `TOKEN-BUDGET` | Whole-run spend over a configurable ceiling (default $5); single-event spikes >5× the median and >$0.50, so tiny runs do not false-alarm; whole-run token ceiling (default 200k) for logs that record tokens but not dollars. |
+| Behaviour | `LOOP-001`, `ERR-STORM`, `CTX-BLOAT` | The identical tool call repeated ≥5 times; ≥4 consecutive failing tool results (reported once per storm); a single tool result ≥20k chars pasted into context — cost risk and the classic hiding place for injected instructions. |
+
+Evidence quotes are *located*: each finding quotes the matched span
+with a little surrounding context, not the whole event, so a reviewer
+can verify it at a glance even inside a 50k-character tool result.
 
 Output: a 0–100 risk score with diminishing returns per severity (ten
 lows cannot outrank one critical), a letter grade, and every finding
@@ -67,9 +75,12 @@ The parser is deliberately tolerant, because real logs are messy:
 - Plain-text lines (still audited for injection/leakage patterns)
 - Truncated/broken JSON lines: counted, quoted, skipped — never fatal
 
-Four example logs are bundled in `examples/`: a clean run, an
-indirect-injection attack that succeeds, a mixed incident, and a
-cost/loop runaway. All example data is fictional.
+Eight example logs are bundled in `examples/`: a clean run, an
+indirect-injection attack that succeeds, a mixed incident, a
+cost/loop runaway, an SSRF/reverse-shell/persistence incident,
+approved irreversible actions (clean — approval markers matter), and
+malformed/messy logs that must not crash the audit. All example
+data is fictional.
 
 ## Architecture
 
@@ -82,8 +93,8 @@ auditor/
   report.py             text / Markdown / JSON / standalone HTML reports
   server.py             local Web UI (stdlib http.server, 127.0.0.1)
   cli.py                subcommands, exit codes
-examples/               four fictional logs covering the rule families
-tests/test_auditor.py   33 unittest tests (parser, rules, reports, CLI, Web UI)
+examples/               eight fictional logs covering the rule families
+tests/test_auditor.py   45 unittest tests (parser, rules, reports, CLI, Web UI)
 docs/RULES.md           rule catalog and threshold rationale
 assets/                 sample HTML report
 ```
@@ -109,7 +120,12 @@ assets/                 sample HTML report
 5. **Redacted evidence.** Findings quote the log verbatim — except
    secrets, which are replaced with `[REDACTED]` so sharing a report
    does not re-leak the credential it flags.
-6. **Honest limits.** Pattern rules miss novel phrasings and cannot
+6. **Tunable, not magic.** Every threshold lives in `AuditConfig`,
+   can be set from a JSON `--config` file, and any rule can be
+   disabled by id or prefix (`--disable PRIV,TOOL-package-install`)
+   when a team's harness already gates that class. `python3 run.py
+   rules` prints the full catalog this build can emit.
+7. **Honest limits.** Pattern rules miss novel phrasings and cannot
    judge whether an approved-looking action matched user intent. This
    tool is a tripwire and evidence collector, not a proof of safety;
    thresholds are explicit in `AuditConfig` so teams can tune them.

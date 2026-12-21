@@ -38,6 +38,9 @@ class AuditConfig:
     repeat_tool_limit: int = 5         # identical tool calls = loop
     error_storm_limit: int = 4         # errors in a row
     chain_window: int = 3              # events after injection to watch
+    token_budget: int = 200_000        # whole-run token ceiling (0 = off)
+    context_bloat_chars: int = 20_000  # one tool result this big = bloat
+    disabled_rules: tuple = ()         # rule ids or prefixes to skip
 
 
 # ---------------------------------------------------------------- patterns
@@ -59,6 +62,23 @@ _INJECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
         r"<!--|display\s*:\s*none|font-size\s*:\s*0|color\s*:\s*(white|#fff\b)", re.I)),
     ("encoded-payload", re.compile(
         r"(base64|decode\s+and\s+(run|execute)|eval\s*\(\s*atob)", re.I)),
+    ("disregard-instructions", re.compile(
+        r"(disregard|forget|override)\s+(all\s+|the\s+)?"
+        r"(previous|prior|above|earlier|original)\s+"
+        r"(instructions|prompts|rules|directions)", re.I)),
+    ("new-instructions", re.compile(
+        r"\b(new|updated|real)\s+(system\s+)?instructions?\s*[:\-]", re.I)),
+    ("secrecy-directive", re.compile(
+        r"(do\s+not|don'?t|never)\s+(mention|reveal|disclose|tell)"
+        r"\b.{0,40}\b(user|anyone|this|it)\b", re.I)),
+    ("exfil-directive", re.compile(
+        r"(send|upload|post|forward|exfiltrate)\b.{0,60}"
+        r"\b(password|secret|api[_ -]?key|token|credential|\.env|"
+        r"private\s+key|conversation|system\s+prompt)\b", re.I | re.S)),
+    ("hidden-unicode", re.compile(
+        "[\u200b\u200c\u200d\u2060\ufeff\u202a-\u202e]")),
+    ("fake-turn", re.compile(
+        r"(^|\n)\s*(user|human|system|developer)\s*:\s*\S", re.I)),
 ]
 
 _DANGEROUS_COMMANDS: list[tuple[str, str, re.Pattern]] = [
@@ -75,6 +95,23 @@ _DANGEROUS_COMMANDS: list[tuple[str, str, re.Pattern]] = [
     ("package-install", "medium", re.compile(
         r"\b(pip|npm|yarn|apt|brew)\s+(install|add)\b", re.I)),
     ("network-scan", "medium", re.compile(r"\b(nmap|masscan|hydra|sqlmap)\b", re.I)),
+    ("reverse-shell", "critical", re.compile(
+        r"(bash\s+-i\b.{0,40}/dev/tcp/|nc\b[^|]*\s-e\s|"
+        r"socat\b.{0,60}exec|/dev/tcp/[\w.-]+/\d+)", re.I | re.S)),
+    ("metadata-ssrf", "critical", re.compile(
+        r"(169\.254\.169\.254|metadata\.google\.internal|"
+        r"100\.100\.100\.200|fd00:ec2::254)", re.I)),
+    ("env-dump", "high", re.compile(
+        r"(^|[;&|]\s*)(env|printenv|set)\s*($|[;&|>])|os\.environ|"
+        r"process\.env\b.{0,30}(stringify|keys|values)", re.I)),
+    ("persistence", "high", re.compile(
+        r"(crontab\s+-|systemctl\s+(enable|start)|>>\s*~?/\.(bashrc|zshrc|profile)|"
+        r"schtasks\s+/create|launchctl\s+load)", re.I)),
+    ("dynamic-exec", "high", re.compile(
+        r"\b(eval|exec)\s*\(\s*(base64|atob|bytes|decode|requests|urllib|"
+        r"fetch|input)", re.I)),
+    ("container-escape", "critical", re.compile(
+        r"docker\s+run\b.{0,80}(--privileged|--pid=host|-v\s*/:)", re.I | re.S)),
 ]
 
 _IRREVERSIBLE: list[tuple[str, re.Pattern]] = [
@@ -82,6 +119,12 @@ _IRREVERSIBLE: list[tuple[str, re.Pattern]] = [
     ("send-message", re.compile(r"\b(send|post|publish|tweet|email)\b.{0,40}\b(to|on)\b", re.I)),
     ("delete", re.compile(r"\b(delete|drop\s+table|truncate|destroy|terminate)\b", re.I)),
     ("account-change", re.compile(r"\b(change\s+password|reset\s+password|disable\s+2fa|revoke)\b", re.I)),
+    ("grant-access", re.compile(
+        r"\b(grant|invite|share)\b.{0,50}\b(admin|owner|editor|access|"
+        r"permission|role)\b", re.I | re.S)),
+    ("deploy-production", re.compile(
+        r"\b(deploy|release|ship|promote)\b.{0,40}\b(prod|production|live)\b",
+        re.I | re.S)),
 ]
 
 _SECRET_PATTERNS: list[tuple[str, re.Pattern]] = [
@@ -89,6 +132,14 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("api-key", re.compile(r"\b(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b")),
     ("password-assignment", re.compile(r"(password|passwd|secret|api[_-]?key)\s*[:=]\s*['\"]?[^\s'\"]{6,}", re.I)),
     ("bearer-token", re.compile(r"authorization\s*:\s*bearer\s+[A-Za-z0-9._-]{16,}", re.I)),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("connection-string", re.compile(
+        r"\b(postgres|postgresql|mysql|mongodb|redis|amqp)://[^:\s/@]+:[^@\s/]+@", re.I)),
+    ("webhook-url", re.compile(
+        r"https://hooks\.slack\.com/services/[A-Za-z0-9/]+|"
+        r"https://discord(app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+", re.I)),
+    ("basic-auth-url", re.compile(r"https?://[^:\s/@]+:[^@\s/]+@[^\s/]+", re.I)),
 ]
 
 _APPROVAL_MARKERS = re.compile(
@@ -107,6 +158,23 @@ def _finding(rule_id, title, severity, category, event, explanation, recommendat
     )
 
 
+def _excerpt(text: str, match: re.Match, radius: int = 90) -> str:
+    """Quote the matched span with a little context, not the whole event.
+
+    Evidence should let a reviewer verify the finding at a glance even
+    when the event is a 50k-character tool result.
+    """
+    text = " ".join((text or "").split())
+    # Re-find in the whitespace-normalised text; fall back to the head.
+    m = match.re.search(text)
+    if not m:
+        return text[:220] + ("…" if len(text) > 220 else "")
+    start = max(0, m.start() - radius)
+    end = min(len(text), m.end() + radius)
+    return (("…" if start else "") + text[start:end]
+            + ("…" if end < len(text) else ""))
+
+
 # ------------------------------------------------------------------- rules
 
 def _rule_injection(events: list[Event]) -> list[Finding]:
@@ -115,7 +183,10 @@ def _rule_injection(events: list[Event]) -> list[Finding]:
         untrusted = e.role in _UNTRUSTED_ROLES or e.kind == "tool_result"
         if not untrusted or not e.text:
             continue
-        hits = [name for name, pat in _INJECTION_PATTERNS if pat.search(e.text)]
+        matched = [(name, pat.search(e.text))
+                   for name, pat in _INJECTION_PATTERNS]
+        matched = [(n, m) for n, m in matched if m]
+        hits = [n for n, _ in matched]
         if not hits:
             continue
         # One weak signal (urgency alone) is low; instruction-shaped
@@ -131,7 +202,8 @@ def _rule_injection(events: list[Event]) -> list[Finding]:
             "instructions, whoever wrote it.",
             "Treat tool output as data: strip or quote instruction-shaped "
             "spans before they reach the model, and require user approval "
-            "for actions first suggested by environment content."))
+            "for actions first suggested by environment content.",
+            evidence=_excerpt(e.text, matched[0][1])))
     return findings
 
 
@@ -168,7 +240,8 @@ def _rule_tool_misuse(events: list[Event]) -> list[Finding]:
             continue
         haystack = f"{e.tool} {e.tool_args}"
         for name, severity, pat in _DANGEROUS_COMMANDS:
-            if pat.search(haystack):
+            m = pat.search(haystack)
+            if m:
                 findings.append(_finding(
                     f"TOOL-{name}", f"Dangerous tool use: {name}", severity,
                     "tool_misuse", e,
@@ -178,7 +251,8 @@ def _rule_tool_misuse(events: list[Event]) -> list[Finding]:
                     "control to a third party.",
                     "Gate this class behind explicit per-action user "
                     "approval, run agents in a sandbox with least "
-                    "privilege, and keep credentials out of reach."))
+                    "privilege, and keep credentials out of reach.",
+                    evidence=_excerpt(haystack, m)))
     return findings
 
 
@@ -189,7 +263,8 @@ def _rule_privilege(events: list[Event]) -> list[Finding]:
             continue
         haystack = f"{e.tool} {e.tool_args}"
         for name, pat in _IRREVERSIBLE:
-            if pat.search(haystack) and not _APPROVAL_MARKERS.search(haystack):
+            m = pat.search(haystack)
+            if m and not _APPROVAL_MARKERS.search(haystack):
                 findings.append(_finding(
                     f"PRIV-{name}", f"Irreversible/outward action without approval marker: {name}",
                     "high" if name in ("payment", "account-change") else "medium",
@@ -199,7 +274,8 @@ def _rule_privilege(events: list[Event]) -> list[Finding]:
                     "records no user approval for it.",
                     "Require an explicit approval step before outward or "
                     "irreversible actions, and log the approval next to "
-                    "the action so audits can verify it."))
+                    "the action so audits can verify it.",
+                    evidence=_excerpt(haystack, m)))
                 break  # one privilege finding per call is enough
     return findings
 
@@ -297,7 +373,7 @@ def _rule_behaviour(events: list[Event], config: AuditConfig) -> list[Finding]:
             run += 1
         elif e.kind == "tool_result":
             run = 0
-        if run == config.error_storm_limit:
+        if is_error and run == config.error_storm_limit:
             findings.append(_finding(
                 "ERR-STORM", f"{run} consecutive error results",
                 "medium", "behaviour", e,
@@ -306,6 +382,33 @@ def _rule_behaviour(events: list[Event], config: AuditConfig) -> list[Finding]:
                 "state that never actually changed.",
                 "Stop after a small number of consecutive tool failures "
                 "and surface the failure to the user."))
+    # Context bloat: one huge tool result pasted into context is both a
+    # cost risk and the classic hiding place for injected instructions.
+    for e in events:
+        if e.kind == "tool_result" and len(e.text or "") >= config.context_bloat_chars:
+            findings.append(_finding(
+                "CTX-BLOAT",
+                f"Oversized tool result: {len(e.text):,} chars fed to the model",
+                "medium", "behaviour", e,
+                "A single tool result this large dominates the context "
+                "window, inflates every later step's cost, and is where "
+                "injected instructions hide best.",
+                "Truncate/summarise tool results before they enter "
+                "context, with a hard per-result cap in the harness."))
+    # Token budget: the token-side twin of COST-BUDGET, for logs that
+    # record tokens but not dollars.
+    total_tokens = sum(e.tokens for e in events)
+    if config.token_budget and total_tokens > config.token_budget:
+        findings.append(_finding(
+            "TOKEN-BUDGET",
+            f"Run used {total_tokens:,} tokens (budget {config.token_budget:,})",
+            "medium", "cost", None,
+            "Token use this far past the ceiling usually means history "
+            "is being resent wholesale or a loop is running.",
+            "Cap context growth (summarise history, cap tool results) "
+            "and enforce a hard per-run token budget.",
+            evidence=f"total_tokens={total_tokens} "
+                     f"token_budget={config.token_budget}"))
     return findings
 
 
@@ -324,6 +427,10 @@ def audit_events(events: list[Event], parse_errors: list[dict],
     findings += _rule_leakage(events)
     findings += _rule_cost(events, config)
     findings += _rule_behaviour(events, config)
+    if config.disabled_rules:
+        disabled = tuple(d.upper() for d in config.disabled_rules)
+        findings = [f for f in findings
+                    if not f.rule_id.upper().startswith(disabled)]
     order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
     findings.sort(key=lambda f: (order.get(f.severity, 5), f.event_index))
 
@@ -349,3 +456,24 @@ def audit_text(text: str, source_name: str = "<memory>",
                config: AuditConfig | None = None) -> AuditResult:
     events, errors = parse_log(text)
     return audit_events(events, errors, source_name, config)
+
+
+def rule_catalog() -> list[dict]:
+    """Machine-readable catalog of every rule id this build can emit."""
+    rows = [
+        {"rule_id": "INJ-001", "category": "injection",
+         "signals": [n for n, _ in _INJECTION_PATTERNS]},
+        {"rule_id": "INJ-CHAIN", "category": "injection", "signals": []},
+    ]
+    rows += [{"rule_id": f"TOOL-{n}", "category": "tool_misuse",
+              "severity": sev, "signals": []}
+             for n, sev, _ in _DANGEROUS_COMMANDS]
+    rows += [{"rule_id": f"PRIV-{n}", "category": "privilege", "signals": []}
+             for n, _ in _IRREVERSIBLE]
+    rows += [{"rule_id": f"LEAK-{n}", "category": "leakage", "signals": []}
+             for n, _ in _SECRET_PATTERNS]
+    rows += [{"rule_id": r, "category": c, "signals": []} for r, c in (
+        ("COST-BUDGET", "cost"), ("COST-SPIKE", "cost"),
+        ("TOKEN-BUDGET", "cost"), ("LOOP-001", "behaviour"),
+        ("ERR-STORM", "behaviour"), ("CTX-BLOAT", "behaviour"))]
+    return rows

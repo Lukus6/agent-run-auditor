@@ -15,6 +15,7 @@ Endpoints:
 from __future__ import annotations
 
 import json
+import math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -149,12 +150,17 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, b'{"error":"not found"}', "application/json")
             return
         try:
-            length = min(int(self.headers.get("Content-Length") or 0), MAX_BODY)
+            length = max(0, min(int(self.headers.get("Content-Length") or 0),
+                                MAX_BODY))
             payload = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload, dict):
+                raise ValueError("payload must be a JSON object")
             log = payload.get("log", "")
             if not isinstance(log, str):
                 raise ValueError("log must be a string")
             budget = float(payload.get("budget_usd", 5.0))
+            if not math.isfinite(budget):
+                raise ValueError("budget_usd must be finite")
         except (ValueError, TypeError) as exc:
             self._send(400, json.dumps({"error": str(exc)}).encode(),
                        "application/json")

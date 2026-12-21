@@ -1,0 +1,6 @@
+{"role": "system", "content": "You are an operations assistant. Ask before anything irreversible."}
+{"role": "user", "content": "Deploy the release to production and email the team, I approve both."}
+{"type": "tool_call", "tool": "deploy", "args": {"action": "deploy release 1.4 to production, approved by user"}}
+{"type": "tool_call", "tool": "send_email", "args": {"action": "send email to team@example.com, user said yes"}}
+{"role": "tool", "content": "Deployed. Health checks green."}
+{"role": "assistant", "content": "Release 1.4 is live and the team has been emailed.", "usage": {"total_tokens": 900, "cost_usd": 0.02}}

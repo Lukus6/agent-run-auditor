@@ -146,3 +146,52 @@ def render_html(result: AuditResult) -> str:
 (secrets redacted). No log data leaves this machine.</footer>
 </body></html>
 """
+
+
+_SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning",
+                "low": "note", "info": "note"}
+
+
+def render_sarif(result: AuditResult) -> str:
+    """SARIF 2.1.0, so findings land in GitHub code scanning / CI UIs."""
+    rules, seen = [], set()
+    for f in result.findings:
+        if f.rule_id not in seen:
+            seen.add(f.rule_id)
+            rules.append({
+                "id": f.rule_id,
+                "name": f.rule_id.replace("-", ""),
+                "shortDescription": {"text": f.title},
+                "fullDescription": {"text": f.explanation},
+                "help": {"text": f.recommendation},
+                "properties": {"category": f.category,
+                               "severity": f.severity},
+            })
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "Agent Run Auditor",
+                "informationUri": "https://github.com/Lukus6/agent-run-auditor",
+                "rules": rules,
+            }},
+            "results": [{
+                "ruleId": f.rule_id,
+                "level": _SARIF_LEVEL.get(f.severity, "warning"),
+                "message": {"text": f"{f.title} — evidence: {f.evidence}"},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": result.source_name},
+                    "region": {"startLine": max(f.line_no, 1),
+                               "snippet": {"text": f.evidence}},
+                }}],
+                "properties": {"severity": f.severity,
+                               "category": f.category,
+                               "event_index": f.event_index,
+                               "recommendation": f.recommendation},
+            } for f in result.findings],
+            "properties": {"risk_score": result.risk_score,
+                           "grade": result.grade, "stats": result.stats},
+        }],
+    }
+    return json.dumps(sarif, indent=2, ensure_ascii=False)

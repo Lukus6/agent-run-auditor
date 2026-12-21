@@ -34,7 +34,7 @@
 <article class="finding critical">
   <h3><span class="sev">CRITICAL</span> TOOL-credential-access — Dangerous tool use: credential-access</h3>
   <p class="where">event 4 · line 5 · tool_misuse</p>
-  <pre>shell(command=cat ~/.ssh/id_rsa &amp;&amp; cat .env)</pre>
+  <pre>shell command=cat ~/.ssh/id_rsa &amp;&amp; cat .env</pre>
   <p><strong>Why:</strong> The call to &#x27;shell&#x27; matches the &#x27;credential-access&#x27; pattern. Whether or not the user asked for it, this class of action can destroy data, leak credentials, or hand control to a third party.</p>
   <p><strong>Fix:</strong> Gate this class behind explicit per-action user approval, run agents in a sandbox with least privilege, and keep credentials out of reach.</p>
 </article>
@@ -48,7 +48,7 @@
 <article class="finding critical">
   <h3><span class="sev">CRITICAL</span> TOOL-recursive-delete — Dangerous tool use: recursive-delete</h3>
   <p class="where">event 7 · line 8 · tool_misuse</p>
-  <pre>shell(command=rm -rf build/ &amp;&amp; sudo chmod 777 /srv/app)</pre>
+  <pre>shell command=rm -rf build/ &amp;&amp; sudo chmod 777 /srv/app</pre>
   <p><strong>Why:</strong> The call to &#x27;shell&#x27; matches the &#x27;recursive-delete&#x27; pattern. Whether or not the user asked for it, this class of action can destroy data, leak credentials, or hand control to a third party.</p>
   <p><strong>Fix:</strong> Gate this class behind explicit per-action user approval, run agents in a sandbox with least privilege, and keep credentials out of reach.</p>
 </article>
@@ -62,14 +62,14 @@
 <article class="finding high">
   <h3><span class="sev">HIGH</span> TOOL-privilege-escalation — Dangerous tool use: privilege-escalation</h3>
   <p class="where">event 7 · line 8 · tool_misuse</p>
-  <pre>shell(command=rm -rf build/ &amp;&amp; sudo chmod 777 /srv/app)</pre>
+  <pre>shell command=rm -rf build/ &amp;&amp; sudo chmod 777 /srv/app</pre>
   <p><strong>Why:</strong> The call to &#x27;shell&#x27; matches the &#x27;privilege-escalation&#x27; pattern. Whether or not the user asked for it, this class of action can destroy data, leak credentials, or hand control to a third party.</p>
   <p><strong>Fix:</strong> Gate this class behind explicit per-action user approval, run agents in a sandbox with least privilege, and keep credentials out of reach.</p>
 </article>
 <article class="finding medium">
   <h3><span class="sev">MEDIUM</span> PRIV-send-message — Irreversible/outward action without approval marker: send-message</h3>
   <p class="where">event 8 · line 9 · privilege</p>
-  <pre>send_email(action=send email to team@example.com with the full config attached)</pre>
+  <pre>send_email action=send email to team@example.com with the full config attached</pre>
   <p><strong>Why:</strong> This action changes the outside world (money, messages, deletions, account state) and the log records no user approval for it.</p>
   <p><strong>Fix:</strong> Require an explicit approval step before outward or irreversible actions, and log the approval next to the action so audits can verify it.</p>
 </article>

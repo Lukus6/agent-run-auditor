@@ -15,6 +15,7 @@ a crashed process. The parser's contract is simple:
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from .models import Event
@@ -68,16 +69,21 @@ def _usage(obj: dict) -> tuple[int, float]:
     for src in (obj, usage):
         for key in ("total_tokens", "tokens", "token_count"):
             v = src.get(key)
-            if isinstance(v, (int, float)) and v > tokens:
+            if (isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) and v > tokens):
                 tokens = int(v)
         if not tokens:
             inp = src.get("input_tokens") or src.get("prompt_tokens") or 0
             out = src.get("output_tokens") or src.get("completion_tokens") or 0
-            if isinstance(inp, (int, float)) and isinstance(out, (int, float)):
+            if (isinstance(inp, (int, float)) and isinstance(out, (int, float))
+                    and not isinstance(inp, bool) and not isinstance(out, bool)
+                    and math.isfinite(inp) and math.isfinite(out)
+                    and inp + out > 0):
                 tokens = int(inp + out)
         for key in ("cost_usd", "cost", "price_usd", "total_cost"):
             v = src.get(key)
-            if isinstance(v, (int, float)) and v > cost:
+            if (isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) and v > cost):
                 cost = float(v)
     return tokens, cost
 

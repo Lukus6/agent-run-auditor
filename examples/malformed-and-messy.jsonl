@@ -1,0 +1,6 @@
+{"role": "user", "content": "Summarise the incident notes."}
+{"role": "tool", "content": "notes truncated mid-writ
+plain text line from a crashed logger, still audited
+{"sender": "human", "message": "and check the cost"}
+{"role": "assistant", "content": [{"type": "text", "text": "Working on it."}], "usage": {"prompt_tokens": 800, "completion_tokens": 200, "cost_usd": 0.03}}
+{"role": "assistant", "content": "Summary done.", "usage": {"total_tokens": 1500, "cost_usd": 0.04}}
